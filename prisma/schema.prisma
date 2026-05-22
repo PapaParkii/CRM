@@ -1,0 +1,330 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  businessId   String?
+  staffId      String?  @unique
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("staff") // platform_admin | business_admin | manager | staff
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  business Business? @relation(fields: [businessId], references: [id])
+  staff    Staff?    @relation(fields: [staffId], references: [id])
+
+  @@map("users")
+}
+
+model Business {
+  id             String   @id @default(uuid())
+  name           String
+  type           String
+  phone          String?
+  email          String?
+  address        String?
+  city           String?
+  state          String?
+  zip            String?
+  timezone       String   @default("America/New_York")
+  active         Boolean  @default(true)
+  commissionRate Decimal  @default(0.10) @db.Decimal(5, 4)
+  createdAt      DateTime @default(now())
+
+  locations       Location[]
+  staff           Staff[]
+  customers       Customer[]
+  services        Service[]
+  products        Product[]
+  campaigns       Campaign[]
+  appointments    Appointment[]
+  orders          Order[]
+  payments        Payment[]
+  reviews         Review[]
+  loyaltyAccounts LoyaltyAccount[]
+  users           User[]
+
+  @@map("businesses")
+}
+
+model Location {
+  id             String   @id @default(uuid())
+  businessId     String
+  name           String
+  address        String?
+  phone          String?
+  isPrimary      Boolean  @default(false)
+  operatingHours Json?
+
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff        Staff[]
+  appointments Appointment[]
+  orders       Order[]
+
+  @@map("locations")
+}
+
+model Staff {
+  id         String  @id @default(uuid())
+  businessId String
+  locationId String?
+  firstName  String
+  lastName   String
+  role       String
+  email      String?
+  phone      String?
+  active     Boolean @default(true)
+
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  location     Location?     @relation(fields: [locationId], references: [id])
+  appointments Appointment[]
+  orders       Order[]
+  user         User?
+
+  @@map("staff")
+}
+
+model Customer {
+  id          String    @id @default(uuid())
+  businessId  String
+  firstName   String
+  lastName    String
+  email       String?
+  phone       String?
+  dateOfBirth DateTime?
+  notes       String?
+  lastVisit   DateTime?
+  createdAt   DateTime  @default(now())
+
+  business       Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  appointments   Appointment[]
+  orders         Order[]
+  payments       Payment[]
+  reviews        Review[]
+  loyaltyAccount LoyaltyAccount?
+  campaignRecips CampaignRecipient[]
+
+  @@map("customers")
+}
+
+model Service {
+  id           String  @id @default(uuid())
+  businessId   String
+  name         String
+  category     String?
+  description  String?
+  price        Decimal @db.Decimal(10, 2)
+  durationMins Int
+  active       Boolean @default(true)
+
+  business            Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  appointmentServices AppointmentService[]
+
+  @@map("services")
+}
+
+model Appointment {
+  id         String   @id @default(uuid())
+  businessId String
+  locationId String?
+  customerId String
+  staffId    String?
+  startTime  DateTime
+  endTime    DateTime
+  status     String   @default("scheduled") // scheduled | confirmed | completed | cancelled | no_show
+  source     String?
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  business            Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  location            Location?            @relation(fields: [locationId], references: [id])
+  customer            Customer             @relation(fields: [customerId], references: [id])
+  staff               Staff?               @relation(fields: [staffId], references: [id])
+  appointmentServices AppointmentService[]
+  payments            Payment[]
+  review              Review?
+
+  @@map("appointments")
+}
+
+model AppointmentService {
+  appointmentId String
+  serviceId     String
+  priceCharged  Decimal @db.Decimal(10, 2)
+  qty           Int     @default(1)
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  service     Service     @relation(fields: [serviceId], references: [id])
+
+  @@id([appointmentId, serviceId])
+  @@map("appointment_services")
+}
+
+model Order {
+  id          String    @id @default(uuid())
+  businessId  String
+  locationId  String?
+  customerId  String
+  staffId     String?
+  orderNumber String
+  status      String    @default("pending") // pending | confirmed | in_progress | completed | cancelled
+  type        String    @default("in_store") // in_store | online | phone
+  subtotal    Decimal   @db.Decimal(10, 2)
+  tax         Decimal   @default(0) @db.Decimal(10, 2)
+  tip         Decimal   @default(0) @db.Decimal(10, 2)
+  total       Decimal   @db.Decimal(10, 2)
+  orderedAt   DateTime  @default(now())
+  fulfilledAt DateTime?
+
+  business   Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  location   Location?   @relation(fields: [locationId], references: [id])
+  customer   Customer    @relation(fields: [customerId], references: [id])
+  staff      Staff?      @relation(fields: [staffId], references: [id])
+  orderItems OrderItem[]
+  payments   Payment[]
+  review     Review?
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id           String  @id @default(uuid())
+  orderId      String
+  productId    String?
+  nameSnapshot String
+  qty          Int
+  unitPrice    Decimal @db.Decimal(10, 2)
+  lineTotal    Decimal @db.Decimal(10, 2)
+  modifiers    Json?
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+model Product {
+  id             String  @id @default(uuid())
+  businessId     String
+  name           String
+  category       String?
+  sku            String?
+  price          Decimal @db.Decimal(10, 2)
+  stockQty       Int     @default(0)
+  trackInventory Boolean @default(true)
+  active         Boolean @default(true)
+
+  business   Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  @@map("products")
+}
+
+model Payment {
+  id            String   @id @default(uuid())
+  businessId    String
+  customerId    String
+  appointmentId String?
+  orderId       String?
+  amount        Decimal  @db.Decimal(10, 2)
+  method        String   // cash | card | digital | check | other
+  status        String   @default("completed") // pending | completed | refunded | failed
+  referenceId   String?
+  paidAt        DateTime @default(now())
+
+  business    Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer    Customer     @relation(fields: [customerId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+  order       Order?       @relation(fields: [orderId], references: [id])
+
+  @@map("payments")
+}
+
+model Review {
+  id            String   @id @default(uuid())
+  businessId    String
+  customerId    String
+  appointmentId String?  @unique
+  orderId       String?  @unique
+  rating        Int
+  comment       String?
+  platform      String?  // google | yelp | internal
+  verified      Boolean  @default(false)
+  reviewedAt    DateTime @default(now())
+
+  business    Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer    Customer     @relation(fields: [customerId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+  order       Order?       @relation(fields: [orderId], references: [id])
+
+  @@map("reviews")
+}
+
+model LoyaltyAccount {
+  id             String   @id @default(uuid())
+  businessId     String
+  customerId     String   @unique
+  pointsBalance  Int      @default(0)
+  pointsLifetime Int      @default(0)
+  tier           String   @default("bronze") // bronze | silver | gold | platinum
+  enrolledAt     DateTime @default(now())
+
+  business     Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer     Customer             @relation(fields: [customerId], references: [id])
+  transactions LoyaltyTransaction[]
+
+  @@map("loyalty_accounts")
+}
+
+model LoyaltyTransaction {
+  id               String   @id @default(uuid())
+  loyaltyAccountId String
+  type             String   // earn | redeem | adjust | expire
+  points           Int
+  reason           String?
+  referenceId      String?
+  createdAt        DateTime @default(now())
+
+  loyaltyAccount LoyaltyAccount @relation(fields: [loyaltyAccountId], references: [id], onDelete: Cascade)
+
+  @@map("loyalty_transactions")
+}
+
+model Campaign {
+  id          String    @id @default(uuid())
+  businessId  String
+  name        String
+  channel     String    // email | sms | push
+  status      String    @default("draft") // draft | scheduled | sent | cancelled
+  messageBody String
+  scheduledAt DateTime?
+  sentAt      DateTime?
+
+  business   Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  recipients CampaignRecipient[]
+
+  @@map("campaigns")
+}
+
+model CampaignRecipient {
+  campaignId String
+  customerId String
+  status     String    @default("pending") // pending | sent | failed | bounced
+  sentAt     DateTime?
+  openedAt   DateTime?
+  clickedAt  DateTime?
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  @@id([campaignId, customerId])
+  @@map("campaign_recipients")
+}
